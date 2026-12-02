@@ -1,0 +1,28 @@
+{
+  "format": "schedule-maker",
+  "version": 1,
+  "title": "サンプル業務システム開発",
+  "tasks": [
+    {"id": "t1", "name": "要件定義", "color": "#4F7DF3", "note": "顧客ヒアリング含む",
+     "periods": [{"from": "2026-12-01", "to": "2026-12-11", "label": ""}]},
+    {"id": "t2", "name": "設計", "color": "#16A34A", "note": "",
+     "periods": [
+       {"from": "2026-12-09", "to": "2026-12-18", "label": "基本設計"},
+       {"from": "2026-12-21", "to": "2026-12-25", "label": "詳細設計"}]},
+    {"id": "t3", "name": "製造", "color": "#F59E0B", "note": "年末年始を挟む",
+     "periods": [
+       {"from": "2026-12-24", "to": "2027-01-15", "label": "前半"},
+       {"from": "2027-01-18", "to": "2027-01-29", "label": "後半"}]},
+    {"id": "t4", "name": "テスト", "color": "#8B5CF6", "note": "",
+     "periods": [{"from": "2027-02-01", "to": "2027-02-12", "label": "結合・総合"}]},
+    {"id": "t5", "name": "リリース準備", "color": "#EC4899", "note": "",
+     "periods": [{"from": "2027-02-15", "to": "2027-02-26", "label": ""}]}
+  ],
+  "milestones": [
+    {"id": "m1", "name": "要件承認", "date": "2026-12-11", "color": "#0EA5E9"},
+    {"id": "m2", "name": "設計レビュー", "date": "2026-12-25", "color": "#16A34A"},
+    {"id": "m3", "name": "リリース", "date": "2027-02-26", "color": "#E5484D"}
+  ],
+  "holidays": ["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-02", "2027-01-03"],
+  "settings": {"calendarRange": null, "ganttRange": null, "dayWidth": 24, "showToday": false, "scale": 2}
+}
