@@ -40,8 +40,12 @@
   .row>.grow{flex:1}
   .card{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px;background:#fcfdff}
   .periods{margin:4px 0 6px 0;padding-left:8px;border-left:3px solid #e2e8f0}
-  .periods .row input[type=date]{width:128px}
-  .periods .row .lbl{flex:1}
+  .prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 6px;align-items:center;padding:5px 0}
+  .prow+.prow{border-top:1px dashed #cbd5e1}
+  .pdates{display:flex;gap:6px;align-items:center;min-width:0}
+  .pdates input[type=date]{width:128px}
+  .prow .pdel{grid-column:2;grid-row:1}
+  .prow .lbl{grid-column:1;grid-row:2;width:100%;box-sizing:border-box}
   .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
   .chip{background:#fee2e2;color:#991b1b;border-radius:12px;padding:2px 4px 2px 9px;font-size:12px;display:inline-flex;gap:4px;align-items:center}
   .chip button{border:none;background:transparent;padding:0 4px;color:#991b1b}
@@ -1235,10 +1239,11 @@ function periodRow(t, p){
   const a = bindDate(p, "from", ok), b = bindDate(p, "to", ok);
   a.__peer = () => b.classList.toggle("bad", !ok());
   b.__peer = () => a.classList.toggle("bad", !ok());
-  return el("div", {class: "row"}, a, "〜", b,
-    bindText(p, "label", {placeholder: "ラベル(任意)", class: "lbl"}),
-    el("button", {class: "mini danger", title: "この期間を削除", onclick: () => {
-      t.periods.splice(t.periods.indexOf(p), 1); changed(true); }}, "✕"));
+  return el("div", {class: "prow"},
+    el("div", {class: "pdates"}, a, "〜", b),
+    el("button", {class: "mini danger pdel", title: "この期間を削除", onclick: () => {
+      t.periods.splice(t.periods.indexOf(p), 1); changed(true); }}, "✕"),
+    bindText(p, "label", {placeholder: "担当者・ラベル（任意）", class: "lbl"}));
 }
 function taskCard(t, i){
   return el("div", {class: "card"},

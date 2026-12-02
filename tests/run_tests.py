@@ -36,6 +36,8 @@ with sync_playwright() as p:
     msg = pg.inner_text("#msg")
     check("sample loaded", "読み込みました" in msg, msg)
     check("5 tasks", pg.evaluate("SM.getState().tasks.length") == 5)
+    pg.screenshot(path=str(ROOT/"tests"/"shot_form_label.png"))
+    check("label input wide", pg.evaluate("Math.min(...[...document.querySelectorAll('#editor .prow .lbl')].map(e=>e.getBoundingClientRect().width))") > 150)
     for tab, name in (("calendar","preview_calendar.png"),("gantt","preview_gantt.png")):
         pg.evaluate(f"SM.setTab('{tab}')")
         pg.wait_for_timeout(300)
