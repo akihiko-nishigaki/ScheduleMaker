@@ -71,6 +71,21 @@
   #dlg h2{margin:0 0 10px;font-size:16px}
   .tpl{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .tpl .nm{flex:1;font-weight:600;min-width:120px}
+  #help{padding:3px 12px;font-size:12px;color:#475569;background:#f1f5f9;border-bottom:1px solid var(--line)}
+  #cwrap{position:relative;display:inline-block;max-width:100%;line-height:0;vertical-align:top}
+  #stage canvas#ovl,#stage.fit canvas#ovl{position:absolute;left:0;top:0;width:100% !important;height:100% !important;
+    max-width:none;background:transparent;box-shadow:none}
+  .popback{position:fixed;inset:0;z-index:50}
+  .popback.dim{background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center}
+  .popbox{background:#fff;border-radius:10px;width:min(380px,92vw);max-height:86vh;overflow:auto;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+  .popbox .pt{font-weight:700;margin-bottom:8px}
+  .popbox input[type=text]{width:100%}
+  .popbox button.pick{display:flex;align-items:center;gap:8px;width:100%;text-align:left;margin-bottom:4px}
+  .popbox .sw{width:14px;height:14px;border-radius:3px;flex:0 0 auto}
+  .ctxmenu{position:fixed;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);
+    padding:4px;min-width:200px;display:flex;flex-direction:column;z-index:51}
+  .ctxmenu button.cmi{border:none;text-align:left;border-radius:4px;padding:6px 10px;background:transparent}
+  .ctxmenu button.cmi:hover{background:#e8effd}
   @media (max-width:900px){
     body{grid-template-columns:1fr;grid-template-rows:auto auto 1fr;grid-template-areas:"bar" "editor" "main"}
     #editor{max-height:45vh}
@@ -85,6 +100,9 @@
   <input type="file" id="fileLoad" accept=".json,application/json" style="display:none">
   <span class="sep"></span>
   <button id="btnTpl">テンプレート</button>
+  <span class="sep"></span>
+  <button id="btnUndo" title="元に戻す (Ctrl+Z)" disabled>元に戻す</button>
+  <button id="btnRedo" title="やり直し (Ctrl+Y)" disabled>やり直し</button>
   <span class="sep"></span>
   <button id="btnNew" class="danger">新規</button>
   <span class="small" style="margin-left:auto">編集内容はこのブラウザに自動保存されます</span>
@@ -109,6 +127,7 @@
     </span>
     <label class="small"><span id="gbName">1日の幅</span> <input type="number" id="gbW" style="width:64px"> px</label>
   </div>
+  <div id="help"></div>
   <div id="stage" class="fit"></div>
 </div>
 
@@ -403,9 +422,9 @@ function calendarMonths(data){
 }
 function validPeriods(t){
   const out = [];
-  t.periods.forEach(p => {
+  t.periods.forEach((p, idx) => {
     const f = parseDate(p.from), e = parseDate(p.to);
-    if (f && e && f <= e) out.push({from: f, to: e, label: p.label || ""});
+    if (f && e && f <= e) out.push({from: f, to: e, label: p.label || "", idx});
   });
   return out;
 }
@@ -520,7 +539,7 @@ function layoutMonth(data, y, m, holLookup){
       const a = p.from > lo.date ? p.from : lo.date;
       const b = p.to < hi.date ? p.to : hi.date;
       if (a > b) return;
-      segs.push({task: tk.t, ti: tk.i, c0: diffDays(ws, a), c1: diffDays(ws, b),
+      segs.push({task: tk.t, ti: tk.i, pi: p.idx, c0: diffDays(ws, a), c1: diffDays(ws, b),
                  contL: p.from < a, contR: p.to > b, label: p.label, lane: 0});
     }));
     segs.sort((x, y2) => x.ti - y2.ti || x.c0 - y2.c0);
@@ -539,7 +558,7 @@ function layoutMonth(data, y, m, holLookup){
   return {y, m, weeks, height};
 }
 
-function drawMonth(ctx, mo, top, data){
+function drawMonth(ctx, mo, top, data, lay){
   const M = CAL.M, cw = CAL.cellW;
   ctx.textAlign = "left";
   ctx.fillStyle = "#111827"; ctx.font = "bold 20px " + FONT;
@@ -559,6 +578,7 @@ function drawMonth(ctx, mo, top, data){
     // セル
     wk.days.forEach((d, c) => {
       const x = M + c * cw;
+      lay.cells.push({x, y, w: cw, h: wk.h, date: d.date, inMonth: d.inMonth});
       if (!d.inMonth){ ctx.fillStyle = "#f3f4f6"; ctx.fillRect(x, y, cw, wk.h); }
       else if (d.hol || c === 0){ ctx.fillStyle = "#fff5f5"; ctx.fillRect(x, y, cw, wk.h); }
       else if (c === 6){ ctx.fillStyle = "#f3f7ff"; ctx.fillRect(x, y, cw, wk.h); }
@@ -583,6 +603,7 @@ function drawMonth(ctx, mo, top, data){
       const x = M + sg.c0 * cw + (sg.contL ? 0 : 3);
       const x2 = M + (sg.c1 + 1) * cw - (sg.contR ? 0 : 3);
       const by = y + CAL.dateH + sg.lane * CAL.laneH;
+      lay.bars.push({ti: sg.ti, pi: sg.pi, x, y: by, w: x2 - x, h: CAL.barH});
       ctx.fillStyle = sg.task.color;
       rrect(ctx, x, by, x2 - x, CAL.barH, 4, !sg.contL, !sg.contR); ctx.fill();
       ctx.fillStyle = textColorOn(sg.task.color); ctx.font = "bold 11px " + FONT; ctx.textAlign = "left";
@@ -594,6 +615,7 @@ function drawMonth(ctx, mo, top, data){
     wk.days.forEach((d, c) => {
       d.ms.forEach((ms, k) => {
         const x = M + c * cw, yy = msTop + k * CAL.msH;
+        lay.ms.push({mi: data.milestones.indexOf(ms), x, y: yy, w: cw, h: CAL.msH});
         diamond(ctx, x + 11, yy + 7, 6, ms.color);
         ctx.fillStyle = "#1f2937"; ctx.font = "bold 11px " + FONT; ctx.textAlign = "left";
         ctx.fillText(fitText(ctx, ms.name, cw - 24), x + 20, yy + 11);
@@ -616,8 +638,9 @@ function renderCalendar(data, opts){
   const {canvas, ctx, scale, note} = makeCanvas(W, H, sc);
   drawHeader(ctx, W, data, CAL.M);
   let top = HEADER_H;
-  layouts.forEach(l => { drawMonth(ctx, l, top, data); top += l.height; });
-  return {canvas, scale, note, months};
+  const lay = {kind: "calendar", W, H, cells: [], bars: [], ms: []};
+  layouts.forEach(l => { drawMonth(ctx, l, top, data, lay); top += l.height; });
+  return {canvas, scale, note, months, layout: lay};
 }
 
 /* =====================================================================
@@ -642,12 +665,25 @@ function weekPos(base, d, mode){
   return (diffDays(base, d) + off) / 7;
 }
 
+// 座標(X) → 日付（純粋関数）。geo = {unit:"day"|"week"|"month", x0, w(1列の幅), base(Date; day/week), baseY, baseM(month)}
+// 常に「日」単位に切り捨て。週次は1日=w/7、月次は月内の位置に比例して日を逆算。
+function xToDate(x, geo){
+  const u = (x - geo.x0) / geo.w;
+  if (geo.unit === "day") return addDays(geo.base, Math.floor(u + 1e-9));
+  if (geo.unit === "week") return addDays(geo.base, Math.floor(u * 7 + 1e-9));
+  const idx = Math.floor(u + 1e-9), frac = u - idx;
+  const ms = monthStart(geo.baseY, geo.baseM + idx);
+  const dim = monthEnd(ms.getFullYear(), ms.getMonth() + 1).getDate();
+  const day = Math.min(dim, Math.floor(frac * dim + 1e-9) + 1);
+  return new Date(ms.getFullYear(), ms.getMonth(), day);
+}
+
 // 月次・週次ガント共通。unit = "month" | "week"
 function renderGanttCoarse(data, opts, unit){
   const isWeek = unit === "week";
   const M = 24, mw = isWeek ? (data.settings.weekWidth || 56) : (data.settings.monthWidth || 80);
   const range = resolveRange(data, "ganttRange");
-  let nM, rFrom, rTo, pos;
+  let nM, rFrom, rTo, pos, baseY = 0, baseM = 0;
   const cols = [];   // {x, gk(グループ鍵), glabels(上段ラベル候補), lower(下段ラベル), strong(太い縦線)}
   if (isWeek){
     rFrom = weekStart(range.from); rTo = addDays(weekStart(range.to), 6);
@@ -655,7 +691,7 @@ function renderGanttCoarse(data, opts, unit){
     rTo = addDays(rFrom, nM * 7 - 1);
     pos = (d, mode) => weekPos(rFrom, d, mode);
   } else {
-    const baseY = range.from.getFullYear(), baseM = range.from.getMonth() + 1;
+    baseY = range.from.getFullYear(); baseM = range.from.getMonth() + 1;
     nM = Math.min(600, (range.to.getFullYear() - baseY) * 12 + (range.to.getMonth() + 1 - baseM) + 1);
     rFrom = monthStart(baseY, baseM); rTo = monthEnd(baseY, baseM + nM - 1);
     pos = (d, mode) => monthPos(baseY, baseM, d, mode);
@@ -693,6 +729,10 @@ function renderGanttCoarse(data, opts, unit){
   drawHeader(ctx, W, data, M);
   const bottom = rowsTop + Math.max(1, tasks.length) * rowH;
   const gridEnd = x0 + nM * mw;
+  const lay = {kind: "gantt", unit, W, H, x0, gridEnd, rowsTop, rowH, nTasks: tasks.length, bottom, bars: [], ms: [],
+    geo: isWeek ? {unit: "week", x0, w: mw, base: rFrom, nCols: nM} : {unit: "month", x0, w: mw, baseY, baseM, nCols: nM},
+    dateX: (d, mode) => x0 + pos(d, mode) * mw};
+  msList.forEach(o => lay.ms.push({mi: data.milestones.indexOf(o.m), cx: o.cx, cy: HEADER_H + o.lane * 20 + 12}));
   for (let i = 0; i < nM; i++){
     const x = x0 + i * mw;
     if (isWeek){
@@ -772,6 +812,7 @@ function renderGanttCoarse(data, opts, unit){
     bars.forEach(o => {
       ctx.fillStyle = t.color;
       rrect(ctx, o.bx, by, o.bw, bh, 4, o.cl, o.cr); ctx.fill();
+      lay.bars.push({ti: r, pi: o.p.idx, x: o.bx, y: by, w: o.bw, h: bh});
     });
     bars.forEach((o, k) => {
       if (!o.p.label) return;
@@ -822,7 +863,7 @@ function renderGanttCoarse(data, opts, unit){
     }
   }
   ctx.textAlign = "left";
-  return {canvas, scale, note};
+  return {canvas, scale, note, layout: lay};
 }
 
 function renderGantt(data, opts){
@@ -867,6 +908,10 @@ function renderGantt(data, opts){
   const {canvas, ctx, scale, note} = makeCanvas(W, H, sc);
   drawHeader(ctx, W, data, M);
   const bottom = rowsTop + Math.max(1, tasks.length) * rowH;
+  const lay = {kind: "gantt", unit: "day", W, H, x0, gridEnd: x0 + nDays * dw, rowsTop, rowH, nTasks: tasks.length, bottom, bars: [], ms: [],
+    geo: {unit: "day", x0, w: dw, base: from, nCols: nDays},
+    dateX: (d, mode) => x0 + (diffDays(from, d) + (mode === "end" ? 1 : mode === "mid" ? 0.5 : 0)) * dw};
+  msList.forEach(o => lay.ms.push({mi: data.milestones.indexOf(o.m), cx: o.cx, cy: HEADER_H + o.lane * 20 + 12}));
 
   // 日ごとの属性
   const days = [];
@@ -948,6 +993,7 @@ function renderGantt(data, opts){
       const bh = 20, by = y + (rowH - bh) / 2;
       ctx.fillStyle = t.color;
       rrect(ctx, bx, by, bw, bh, 4, p.from >= range.from, p.to <= range.to); ctx.fill();
+      lay.bars.push({ti: r, pi: p.idx, x: bx, y: by, w: bw, h: bh});
       if (p.label){
         ctx.fillStyle = textColorOn(t.color); ctx.font = "bold 11px " + FONT; ctx.textAlign = "left";
         const txt = fitText(ctx, p.label, bw - 8);
@@ -985,7 +1031,7 @@ function renderGantt(data, opts){
     }
   }
   ctx.textAlign = "left";
-  return {canvas, scale, note};
+  return {canvas, scale, note, layout: lay};
 }
 
 /* =====================================================================
@@ -1047,15 +1093,23 @@ function changed(structural){
   if (structural) renderEditor();
   syncBar();
   scheduleDraw();
+  queueRecord();
 }
 function setState(d, silent){
   state = d;
   renderEditor(); draw(); autosave();
+  recordNow();
   if (!silent) showMsg("");
 }
 
 /* ---- プレビュー ---- */
 let lastRender = null;
+let lay = null, ovl = null;                 // 直近描画のヒット判定用レイアウト / オーバーレイCanvas
+const ui = {hover: null, sel: null, tip: null, k: 1};
+const HELP = {
+  gantt: "ドラッグで期間追加・移動・伸縮（◆は左右ドラッグで日付移動）／右クリックでマイルストーン追加・編集・削除／Ctrl+Z 元に戻す・Ctrl+Y やり直し",
+  calendar: "日付セルをドラッグで期間追加（工程を選択）／右クリックでマイルストーン追加・名前変更・削除／Ctrl+Z 元に戻す・Ctrl+Y やり直し"
+};
 function draw(){
   syncBar();
   const r = tab === "calendar" ? renderCalendar(state) : renderGantt(state);
@@ -1063,7 +1117,20 @@ function draw(){
   const c = r.canvas;
   c.style.width = c.__logicalW + "px";
   c.style.height = c.__logicalH + "px";
-  $("#stage").replaceChildren(c);
+  // オーバーレイ（ホバー/ドラッグ表示用。PNG出力・コピーには含まれない別Canvas）
+  const W = c.__logicalW, H = c.__logicalH;
+  const wrap = el("div", {id: "cwrap"}, c);
+  ovl = null; lay = null; ui.hover = null; ui.tip = null;
+  if (W * H < 1e8){
+    const ov = el("canvas", {id: "ovl"});
+    const os = W * H * 4 > 2.5e7 ? 1 : Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    ov.width = Math.ceil(W * os); ov.height = Math.ceil(H * os); ov.__os = os;
+    wrap.append(ov);
+    ovl = ov; lay = r.layout || null;
+  }
+  $("#stage").replaceChildren(wrap);
+  $("#help").textContent = HELP[tab];
+  drawOverlay();
   if (r.note) showMsg(r.note);
 }
 
@@ -1434,6 +1501,370 @@ function openTemplates(){
 function closeModal(){ $("#modal").classList.remove("show"); }
 
 /* =====================================================================
+   元に戻す / やり直し（スナップショット方式・最大50件）
+   ===================================================================== */
+let hist = [], hidx = -1, recTimer = null, dragging = false;
+function snap(){ return JSON.stringify(state); }
+function updateUndoBtns(){
+  $("#btnUndo").disabled = hidx <= 0;
+  $("#btnRedo").disabled = hidx >= hist.length - 1;
+}
+function histReset(){ clearTimeout(recTimer); recTimer = null; hist = [snap()]; hidx = 0; updateUndoBtns(); }
+function recordNow(){
+  clearTimeout(recTimer); recTimer = null;
+  const s = snap();
+  if (hidx >= 0 && s === hist[hidx]) return;
+  hist.length = hidx + 1;
+  hist.push(s);
+  if (hist.length > 51) hist.shift();
+  hidx = hist.length - 1;
+  updateUndoBtns();
+}
+function queueRecord(){
+  if (dragging) return;
+  clearTimeout(recTimer);
+  recTimer = setTimeout(recordNow, 600);
+}
+function restoreHist(){
+  state = JSON.parse(hist[hidx]);
+  renderEditor(); draw(); autosave(); updateUndoBtns();
+}
+function undo(){
+  if (recTimer) recordNow();
+  if (hidx <= 0) return;
+  hidx--; restoreHist(); showMsg("元に戻しました");
+}
+function redo(){
+  if (recTimer) recordNow();
+  if (hidx >= hist.length - 1) return;
+  hidx++; restoreHist(); showMsg("やり直しました");
+}
+
+/* =====================================================================
+   プレビュー上の直接編集（ドラッグ・右クリック）
+   ===================================================================== */
+const PALETTE = ["#4F7DF3", "#16A34A", "#F59E0B", "#8B5CF6", "#EC4899", "#0EA5E9", "#EF4444", "#14B8A6"];
+let drag = null, popEl = null;
+
+function fmtMD(d){ return (d.getMonth() + 1) + "/" + d.getDate(); }
+function rangeLabel(a, b){ return a.getTime() === b.getTime() ? fmtMD(a) + " (1日)" : fmtMD(a) + "〜" + fmtMD(b) + " (" + (diffDays(a, b) + 1) + "日)"; }
+function ganttDateAt(x){
+  const g = lay.geo;
+  return xToDate(Math.max(g.x0, Math.min(x, g.x0 + g.nCols * g.w - 1e-6)), g);
+}
+function stagePos(e){
+  const r = ovl.getBoundingClientRect();
+  const k = lay.W / r.width;
+  ui.k = k;
+  return {x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * (lay.H / r.height), sx: e.clientX, sy: e.clientY};
+}
+const inR = (p, x, y, w, h) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+
+function hitGantt(p){
+  for (const m of lay.ms) if (Math.abs(p.x - m.cx) <= 9 && Math.abs(p.y - m.cy) <= 9) return {type: "ms", mi: m.mi};
+  for (let i = lay.bars.length - 1; i >= 0; i--){
+    const b = lay.bars[i];
+    if (!inR(p, b.x, b.y, b.w, b.h)) continue;
+    const edge = Math.min(6, b.w / 3);
+    const type = p.x < b.x + edge ? "bl" : p.x > b.x + b.w - edge ? "br" : "bm";
+    return {type, ti: b.ti, pi: b.pi};
+  }
+  if (p.x >= lay.x0 && p.x < lay.gridEnd){
+    if (p.y >= lay.rowsTop && p.y < lay.rowsTop + lay.nTasks * lay.rowH)
+      return {type: "row", ti: Math.floor((p.y - lay.rowsTop) / lay.rowH)};
+    return {type: "date"};
+  }
+  return null;
+}
+function hitCal(p){
+  for (const m of lay.ms) if (inR(p, m.x, m.y, m.w, m.h)) return {type: "ms", mi: m.mi};
+  for (const b of lay.bars) if (inR(p, b.x, b.y, b.w, b.h)) return {type: "bar", ti: b.ti, pi: b.pi};
+  for (const c of lay.cells) if (c.inMonth && inR(p, c.x, c.y, c.w, c.h)) return {type: "cell", date: c.date};
+  return null;
+}
+const hitAt = p => lay.kind === "gantt" ? hitGantt(p) : hitCal(p);
+function cursorFor(h){
+  if (!h) return "default";
+  if (lay.kind === "gantt"){
+    if (h.type === "ms" || h.type === "bm") return "move";
+    if (h.type === "bl" || h.type === "br") return "ew-resize";
+    return h.type === "row" || h.type === "date" ? "crosshair" : "default";
+  }
+  return h.type === "cell" ? "crosshair" : "default";
+}
+// ドラッグ中の結果（日付）
+function dragResult(dg){
+  const mn = (a, b) => a < b ? a : b, mx = (a, b) => a > b ? a : b;
+  switch (dg.type){
+    case "create": case "cal": return {from: mn(dg.a, dg.d), to: mx(dg.a, dg.d)};
+    case "move": { const f = addDays(dg.d, -dg.grab); return {from: f, to: addDays(f, diffDays(dg.f, dg.t))}; }
+    case "rl": return {from: dg.d > dg.t ? dg.t : dg.d, to: dg.t};
+    case "rr": return {from: dg.f, to: dg.d < dg.f ? dg.f : dg.d};
+    case "ms": return {from: dg.d, to: dg.d};
+  }
+  return null;
+}
+
+function drawTip(ctx, text, k){
+  if (!ui.tip) return;
+  ctx.save();
+  ctx.font = "bold " + (12 * k) + "px " + FONT; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  const tw = ctx.measureText(text).width, pd = 6 * k, h = 20 * k;
+  let x = ui.tip.x + 14 * k, y = ui.tip.y - 14 * k - h;
+  if (x + tw + pd * 2 > lay.W) x = lay.W - tw - pd * 2 - 2;
+  if (x < 2) x = 2;
+  if (y < 2) y = ui.tip.y + 18 * k;
+  ctx.fillStyle = "rgba(17,24,39,.93)";
+  rrect(ctx, x, y, tw + pd * 2, h, 4 * k, true, true); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillText(text, x + pd, y + h - 6 * k);
+  ctx.restore();
+}
+function drawGhost(ctx, color, x1, x2, y, h){
+  ctx.save();
+  ctx.globalAlpha = 0.55; ctx.fillStyle = color;
+  rrect(ctx, x1, y, Math.max(4, x2 - x1), h, 4, true, true); ctx.fill();
+  ctx.globalAlpha = 1; ctx.setLineDash([4, 3]); ctx.strokeStyle = "#111827"; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
+function drawOverlay(){
+  if (!ovl || !lay) return;
+  const ctx = ovl.getContext("2d"), s = ovl.__os, k = ui.k || 1;
+  ctx.setTransform(s, 0, 0, s, 0, 0);
+  ctx.clearRect(0, 0, lay.W, lay.H);
+  const h = ui.hover;
+  let tip = null;
+  if (lay.kind === "gantt"){
+    if (!drag && h){
+      ctx.save(); ctx.strokeStyle = "#111827"; ctx.lineWidth = 2;
+      if (h.type === "ms"){
+        const m = lay.ms.find(o => o.mi === h.mi);
+        if (m){ ctx.beginPath(); ctx.moveTo(m.cx, m.cy - 10); ctx.lineTo(m.cx + 10, m.cy); ctx.lineTo(m.cx, m.cy + 10); ctx.lineTo(m.cx - 10, m.cy); ctx.closePath(); ctx.stroke(); }
+      } else if (h.type === "bm" || h.type === "bl" || h.type === "br"){
+        const b = lay.bars.find(o => o.ti === h.ti && o.pi === h.pi);
+        if (b){
+          rrect(ctx, b.x - 1, b.y - 1, b.w + 2, b.h + 2, 4, true, true); ctx.stroke();
+          if (h.type !== "bm"){
+            const e = Math.min(6, b.w / 3);
+            ctx.fillStyle = "rgba(255,255,255,.55)";
+            ctx.fillRect(h.type === "bl" ? b.x : b.x + b.w - e, b.y, e, b.h);
+          }
+        }
+      } else if (h.type === "row"){
+        ctx.fillStyle = "rgba(37,99,235,.07)";
+        ctx.fillRect(lay.x0, lay.rowsTop + h.ti * lay.rowH, lay.gridEnd - lay.x0, lay.rowH);
+      }
+      ctx.restore();
+    }
+    if (drag){
+      const r = dragResult(drag);
+      if (drag.type === "ms"){
+        const m = lay.ms.find(o => o.mi === drag.mi), x = lay.dateX(r.from, "mid");
+        const col = state.milestones[drag.mi] ? state.milestones[drag.mi].color : "#E5484D";
+        ctx.save(); ctx.globalAlpha = 0.6; ctx.setLineDash([4, 3]); ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+        const cy = m ? m.cy : lay.rowsTop - 10;
+        ctx.beginPath(); ctx.moveTo(x, cy); ctx.lineTo(x, lay.bottom); ctx.stroke(); ctx.setLineDash([]);
+        diamond(ctx, x, cy, 8, col); ctx.restore();
+        tip = fmtMD(r.from);
+      } else if (drag.moved){
+        const t = state.tasks[drag.ti];
+        const y = lay.rowsTop + drag.ti * lay.rowH + (lay.rowH - 20) / 2;
+        drawGhost(ctx, t ? t.color : "#4F7DF3", lay.dateX(r.from, "start"), lay.dateX(r.to, "end"), y, 20);
+        tip = rangeLabel(r.from, r.to);
+      }
+    }
+  } else {
+    const selR = drag && drag.type === "cal" ? dragResult(drag) : ui.sel;
+    if (selR){
+      ctx.save();
+      lay.cells.forEach(c => {
+        if (!c.inMonth || c.date < selR.from || c.date > selR.to) return;
+        ctx.fillStyle = "rgba(37,99,235,.28)"; ctx.fillRect(c.x, c.y, c.w, c.h);
+        ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 2; ctx.strokeRect(c.x + 1, c.y + 1, c.w - 2, c.h - 2);
+      });
+      ctx.restore();
+      if (drag) tip = rangeLabel(selR.from, selR.to);
+    } else if (h && h.type === "cell"){
+      const c = lay.cells.find(o => o.inMonth && o.date.getTime() === h.date.getTime());
+      if (c){ ctx.fillStyle = "rgba(37,99,235,.10)"; ctx.fillRect(c.x, c.y, c.w, c.h); }
+    }
+  }
+  if (tip) drawTip(ctx, tip, k);
+}
+
+/* ---- ポップアップ（右クリックメニュー・入力ダイアログ・工程選択） ---- */
+function closePop(){
+  if (popEl){ popEl.remove(); popEl = null; }
+  if (ui.sel){ ui.sel = null; drawOverlay(); }
+}
+function showMenu(x, y, items){
+  closePop();
+  const back = el("div", {class: "popback"});
+  const menu = el("div", {class: "ctxmenu"},
+    items.map(it => el("button", {class: "cmi", onclick: () => { closePop(); it.fn(); }}, it.label)));
+  back.addEventListener("mousedown", e => { if (e.target === back) closePop(); });
+  back.addEventListener("contextmenu", e => { e.preventDefault(); closePop(); });
+  back.append(menu);
+  document.body.append(back); popEl = back;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + "px";
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + "px";
+}
+function openDialog(box){
+  const back = el("div", {class: "popback dim"}, box);
+  back.addEventListener("mousedown", e => { if (e.target === back) closePop(); });
+  document.body.append(back); popEl = back;
+}
+function isEnter(e){ return e.key === "Enter" && !e.isComposing && e.keyCode !== 229; }
+function askText(title, value, cb){
+  closePop();
+  const inp = el("input", {type: "text", id: "popInput", value: value || ""});
+  const ok = () => { closePop(); cb(inp.value); };
+  inp.addEventListener("keydown", e => { if (isEnter(e)){ e.preventDefault(); ok(); } });
+  openDialog(el("div", {class: "popbox"},
+    el("div", {class: "pt"}, title), inp,
+    el("div", {class: "row", style: "justify-content:flex-end;margin:10px 0 0"},
+      el("button", {onclick: closePop}, "キャンセル"), el("button", {class: "primary", id: "popOk", onclick: ok}, "OK"))));
+  inp.focus(); inp.select();
+}
+function commitEdit(msg){ changed(true); recordNow(); if (msg) showMsg(msg, "ok"); }
+function addMilestoneAt(d){
+  askText(fmtMD(d) + " にマイルストーンを追加（名前）", "", name => {
+    state.milestones.push({id: newId("m"), name: name.trim() || "マイルストーン", date: fmtDate(d), color: "#E5484D"});
+    commitEdit("マイルストーンを追加しました");
+  });
+}
+function renameMilestone(mi){
+  const m = state.milestones[mi]; if (!m) return;
+  askText("マイルストーンの名前", m.name, v => { m.name = v; commitEdit(); });
+}
+function deleteMilestone(mi){ if (!state.milestones[mi]) return; state.milestones.splice(mi, 1); commitEdit("マイルストーンを削除しました"); }
+function editLabel(ti, pi){
+  const p = state.tasks[ti] && state.tasks[ti].periods[pi]; if (!p) return;
+  askText("期間のラベル（空でも可）", p.label || "", v => { p.label = v; commitEdit(); });
+}
+function deletePeriod(ti, pi){
+  const t = state.tasks[ti]; if (!t || !t.periods[pi]) return;
+  t.periods.splice(pi, 1); commitEdit("期間を削除しました");
+}
+function addPeriod(ti, from, to){
+  state.tasks[ti].periods.push({from: fmtDate(from), to: fmtDate(to), label: ""});
+  commitEdit("期間を追加しました（" + rangeLabel(from, to) + "）");
+}
+function openPicker(a, b){
+  closePop();
+  ui.sel = {from: a, to: b}; drawOverlay();
+  const inp = el("input", {type: "text", id: "popInput", placeholder: "新しい工程…（名前を入力）"});
+  const create = () => {
+    const nm = inp.value.trim();
+    if (!nm){ inp.classList.add("bad"); return; }
+    const t = {id: newId("t"), name: nm, color: PALETTE[state.tasks.length % PALETTE.length], note: "",
+               periods: [{from: fmtDate(a), to: fmtDate(b), label: ""}]};
+    state.tasks.push(t);
+    ui.sel = null; closePop(); commitEdit("工程「" + nm + "」を追加しました");
+  };
+  inp.addEventListener("keydown", e => { if (isEnter(e)){ e.preventDefault(); create(); } });
+  const keepSel = ui.sel;
+  openDialog(el("div", {class: "popbox"},
+    el("div", {class: "pt"}, "工程を選択  " + rangeLabel(a, b)),
+    state.tasks.map((t, i) => el("button", {class: "pick", onclick: () => { ui.sel = null; closePop(); addPeriod(i, a, b); }},
+      el("span", {class: "sw", style: "background:" + t.color}), t.name || "(無題)")),
+    el("div", {class: "small", style: "margin:8px 0 4px"}, "新しい工程…"),
+    inp,
+    el("div", {class: "row", style: "justify-content:flex-end;margin:10px 0 0"},
+      el("button", {onclick: closePop}, "キャンセル"), el("button", {class: "primary", id: "popOk", onclick: create}, "新しい工程として追加"))));
+  ui.sel = keepSel;
+  if (!state.tasks.length) inp.focus();
+}
+
+/* ---- マウス操作 ---- */
+const stageEl = $("#stage");
+stageEl.addEventListener("mousedown", e => {
+  if (e.button !== 0 || e.target.id !== "ovl" || !lay) return;
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && ae.blur) ae.blur();
+  const p = stagePos(e), h = hitAt(p);
+  if (!h) return;
+  const base = {sx: p.sx, sy: p.sy, moved: false, sel: null};
+  if (lay.kind === "gantt"){
+    const d = ganttDateAt(p.x);
+    if (h.type === "ms") drag = Object.assign(base, {type: "ms", mi: h.mi, d});
+    else if (h.type === "bm" || h.type === "bl" || h.type === "br"){
+      const per = state.tasks[h.ti].periods[h.pi];
+      const f = parseDate(per.from), t = parseDate(per.to);
+      drag = Object.assign(base, {type: h.type === "bm" ? "move" : h.type === "bl" ? "rl" : "rr", ti: h.ti, pi: h.pi, f, t, grab: diffDays(f, d), d});
+    }
+    else if (h.type === "row") drag = Object.assign(base, {type: "create", ti: h.ti, a: d, d});
+    else return;
+  } else {
+    if (h.type !== "cell") return;
+    drag = Object.assign(base, {type: "cal", a: h.date, d: h.date, moved: true});
+  }
+  dragging = true; ui.hover = null; ui.tip = {x: p.x, y: p.y};
+  e.preventDefault();
+  drawOverlay();
+});
+window.addEventListener("mousemove", e => {
+  if (!lay || !ovl) return;
+  if (drag){
+    const p = stagePos(e);
+    if (Math.abs(p.sx - drag.sx) + Math.abs(p.sy - drag.sy) >= 3) drag.moved = true;
+    if (lay.kind === "gantt") drag.d = ganttDateAt(p.x);
+    else { const c = lay.cells.find(o => o.inMonth && inR(p, o.x, o.y, o.w, o.h)); if (c) drag.d = c.date; }
+    ui.tip = {x: p.x, y: p.y};
+    drawOverlay();
+    return;
+  }
+  if (e.target !== ovl){
+    if (ui.hover || ui.tip){ ui.hover = null; ui.tip = null; drawOverlay(); }
+    return;
+  }
+  const p = stagePos(e), h = hitAt(p);
+  ovl.style.cursor = cursorFor(h);
+  const key = JSON.stringify(h);
+  if (key !== JSON.stringify(ui.hover)){ ui.hover = h; drawOverlay(); }
+});
+window.addEventListener("mouseup", e => {
+  if (!drag) return;
+  const dg = drag; drag = null; dragging = false; ui.tip = null;
+  if (!lay){ return; }
+  if (dg.type !== "cal" && !dg.moved){ drawOverlay(); return; }
+  const r = dragResult(dg);
+  if (dg.type === "cal"){ openPicker(r.from, r.to); return; }
+  if (dg.type === "create") addPeriod(dg.ti, r.from, r.to);
+  else if (dg.type === "ms"){
+    const m = state.milestones[dg.mi];
+    if (m && m.date !== fmtDate(r.from)){ m.date = fmtDate(r.from); commitEdit("マイルストーンを " + fmtMD(r.from) + " に移動しました"); } else drawOverlay();
+  } else {
+    const per = state.tasks[dg.ti].periods[dg.pi];
+    if (per.from !== fmtDate(r.from) || per.to !== fmtDate(r.to)){
+      per.from = fmtDate(r.from); per.to = fmtDate(r.to); commitEdit("期間を更新しました（" + rangeLabel(r.from, r.to) + "）");
+    } else drawOverlay();
+  }
+});
+stageEl.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  if (e.target.id !== "ovl" || !lay || drag) return;
+  const p = stagePos(e), h = hitAt(p);
+  if (!h) return;
+  const items = [];
+  if (lay.kind === "gantt"){
+    if (h.type === "ms"){
+      items.push({label: "名前を変更", fn: () => renameMilestone(h.mi)}, {label: "削除", fn: () => deleteMilestone(h.mi)});
+    } else {
+      const d = ganttDateAt(p.x);
+      if (h.type === "bm" || h.type === "bl" || h.type === "br")
+        items.push({label: "ラベル編集", fn: () => editLabel(h.ti, h.pi)}, {label: "この期間を削除", fn: () => deletePeriod(h.ti, h.pi)});
+      items.push({label: "この日にマイルストーンを追加", fn: () => addMilestoneAt(d)});
+    }
+  } else {
+    if (h.type === "ms") items.push({label: "名前を変更", fn: () => renameMilestone(h.mi)}, {label: "削除", fn: () => deleteMilestone(h.mi)});
+    else if (h.type === "bar") items.push({label: "この期間を削除", fn: () => deletePeriod(h.ti, h.pi)});
+    else if (h.type === "cell") items.push({label: "この日にマイルストーンを追加", fn: () => addMilestoneAt(h.date)});
+  }
+  if (items.length) showMenu(e.clientX, e.clientY, items);
+});
+
+/* =====================================================================
    イベント結線・初期化
    ===================================================================== */
 $("#btnSave").onclick = saveJson;
@@ -1463,14 +1894,32 @@ document.querySelectorAll("#tabs .tab").forEach(b => b.onclick = () => {
   showMsg(""); draw();
 });
 $("#modal").addEventListener("mousedown", e => { if (e.target.id === "modal") closeModal(); });
-window.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+$("#btnUndo").onclick = undo;
+$("#btnRedo").onclick = redo;
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape"){
+    closeModal(); closePop();
+    if (drag){ drag = null; dragging = false; ui.tip = null; drawOverlay(); }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey){
+    const k = e.key.toLowerCase(), t = e.target, tag = t && t.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;   // 入力欄はブラウザ標準を優先
+    if ($("#modal").classList.contains("show") || popEl) return;
+    if (k === "z" && !e.shiftKey){ e.preventDefault(); undo(); }
+    else if (k === "y" || (k === "z" && e.shiftKey)){ e.preventDefault(); redo(); }
+  }
+});
 
 // 公開（テスト用）
 window.SM = {
   parseDate, fmtDate, addDays, diffDays, holidaysForYear, holidayName, makeHolidayLookup,
   validateSchedule, shiftSchedule, dataBounds, resolveRange, calendarMonths, defaultData,
-  renderCalendar, renderGantt, monthPos, weekPos, weekStart, loadJsonText, builtinTemplate,
+  xToDate, renderCalendar, renderGantt, monthPos, weekPos, weekStart, loadJsonText, builtinTemplate,
   getState: () => state, setState: d => setState(d),
+  undo, redo, histInfo: () => ({n: hist.length, i: hidx}),
+  layoutInfo: () => lay && JSON.parse(JSON.stringify(lay, function(k, v){ const o = this[k]; return o instanceof Date ? fmtDate(o) : typeof o === "function" ? undefined : v; })),
+  clientOf: (x, y) => { const r = ovl.getBoundingClientRect(); return {x: r.left + x * r.width / lay.W, y: r.top + y * r.height / lay.H}; },
   setTab: t => { const b = document.querySelector('#tabs .tab[data-tab="' + t + '"]'); if (b) b.click(); }
 };
 
@@ -1486,6 +1935,7 @@ window.SM = {
   loadTemplates();   // 初期テンプレートの投入
   renderEditor();
   draw();
+  histReset();
 })();
 
 })();
